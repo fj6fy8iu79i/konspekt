@@ -130,6 +130,76 @@ describe("провайдеры LLM", () => {
     );
   });
 
+  it("OpenCode Go: передаёт ключ, User-Agent, x-opencode-session и модель DeepSeek V4.1 Flash", async () => {
+    await withServer(
+      jsonHandler(200, {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                summary: "Команда договорилась о релизе.",
+                tasks: [{ title: "подготовить макет", assignee: "Аня", deadline: null }],
+              }),
+            },
+          },
+        ],
+      }),
+      async (baseUrl, captured) => {
+        vi.stubEnv("LLM_PROVIDER", "opencode-go");
+        vi.stubEnv("OPENCODE_GO_API_KEY", "oc_sk_test_key");
+        vi.stubEnv("OPENCODE_GO_BASE_URL", `${baseUrl}/openai/v1`);
+
+        const result = await generateMeetingSummary("Аня подготовит макет к релизу.");
+
+        expect(captured).toHaveLength(1);
+        expect(captured[0].url).toBe("/openai/v1/chat/completions");
+        expect(captured[0].headers.authorization).toBe("Bearer oc_sk_test_key");
+        expect(captured[0].headers["user-agent"]).toBe("konspekt/1.0");
+        expect(String(captured[0].headers["x-opencode-session"])).toMatch(/^ses_[a-f0-9]{32}$/);
+        expect(captured[0].body.model).toBe("deepseek-v4.1-flash");
+        expect(captured[0].body.max_tokens).toBe(3000);
+        expect(captured[0].body.response_format).toEqual({ type: "json_object" });
+
+        expect(result.summary).toBe("Команда договорилась о релизе.");
+        expect(result.tasks).toEqual([
+          { title: "подготовить макет", assignee: "Аня", deadline: null },
+        ]);
+        expect(result.meta).toMatchObject({
+          provider: "opencode-go",
+          model: "deepseek-v4.1-flash",
+        });
+      },
+    );
+  });
+
+  it("OpenCode Go: выбирается автоматически, если задан только его ключ", async () => {
+    await withServer(
+      jsonHandler(200, {
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ summary: "Готово.", tasks: [] }),
+            },
+          },
+        ],
+      }),
+      async (baseUrl, captured) => {
+        vi.stubEnv("LLM_PROVIDER", "");
+        vi.stubEnv("OPENCODE_API_KEY", "oc_sk_auto_key");
+        vi.stubEnv("OPENCODE_GO_BASE_URL", `${baseUrl}/openai/v1`);
+        vi.stubEnv("DEEPSEEK_API_KEY", "");
+        vi.stubEnv("OPENAI_API_KEY", "");
+        vi.stubEnv("ANTHROPIC_API_KEY", "");
+
+        const result = await generateMeetingSummary("Короткая встреча.");
+
+        expect(captured).toHaveLength(1);
+        expect(captured[0].headers.authorization).toBe("Bearer oc_sk_auto_key");
+        expect(result.meta.provider).toBe("opencode-go");
+      },
+    );
+  });
+
   it("обрабатывает 429 от провайдера понятной ошибкой", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     await withServer(

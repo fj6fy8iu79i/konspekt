@@ -127,10 +127,14 @@ describe("generateMeetingSummary (mock-провайдер)", () => {
       deepseek: process.env.DEEPSEEK_API_KEY,
       openai: process.env.OPENAI_API_KEY,
       anthropic: process.env.ANTHROPIC_API_KEY,
+      opencodeGo: process.env.OPENCODE_GO_API_KEY,
+      opencode: process.env.OPENCODE_API_KEY,
     };
     delete process.env.DEEPSEEK_API_KEY;
     delete process.env.OPENAI_API_KEY;
     delete process.env.ANTHROPIC_API_KEY;
+    delete process.env.OPENCODE_GO_API_KEY;
+    delete process.env.OPENCODE_API_KEY;
 
     try {
       await expect(generateMeetingSummary("Текст встречи")).rejects.toMatchObject({
@@ -141,6 +145,8 @@ describe("generateMeetingSummary (mock-провайдер)", () => {
       if (saved.deepseek !== undefined) process.env.DEEPSEEK_API_KEY = saved.deepseek;
       if (saved.openai !== undefined) process.env.OPENAI_API_KEY = saved.openai;
       if (saved.anthropic !== undefined) process.env.ANTHROPIC_API_KEY = saved.anthropic;
+      if (saved.opencodeGo !== undefined) process.env.OPENCODE_GO_API_KEY = saved.opencodeGo;
+      if (saved.opencode !== undefined) process.env.OPENCODE_API_KEY = saved.opencode;
     }
   });
 });

@@ -19,7 +19,7 @@ export class AppError extends Error {
 
 type ProviderConfig =
   | {
-      provider: "deepseek" | "openai";
+      provider: "deepseek" | "openai" | "opencode-go";
       model: string;
       apiKey: string;
       baseUrl: string;
@@ -46,9 +46,28 @@ function resolveProviderConfig(): ProviderConfig {
   const deepseekKey = readEnv("DEEPSEEK_API_KEY");
   const openaiKey = readEnv("OPENAI_API_KEY");
   const anthropicKey = readEnv("ANTHROPIC_API_KEY");
+  const opencodeGoKey = readEnv("OPENCODE_GO_API_KEY") ?? readEnv("OPENCODE_API_KEY");
 
   if (requested === "mock") {
     return { provider: "mock", model: "demo-mode" };
+  }
+
+  if (requested === "opencode-go") {
+    if (!opencodeGoKey) {
+      throw new AppError(
+        503,
+        "LLM_NOT_CONFIGURED",
+        "Сервис ИИ не настроен. Добавьте API-ключ OpenCode Go (OPENCODE_GO_API_KEY) в переменные окружения.",
+      );
+    }
+    return {
+      provider: "opencode-go",
+      model: readEnv("OPENCODE_GO_MODEL") ?? "deepseek-v4.1-flash",
+      apiKey: opencodeGoKey,
+      baseUrl: (
+        readEnv("OPENCODE_GO_BASE_URL") ?? "https://opencode.ai/inference/go/openai/v1"
+      ).replace(/\/+$/, ""),
+    };
   }
 
   if (requested === "deepseek") {
@@ -103,8 +122,19 @@ function resolveProviderConfig(): ProviderConfig {
     throw new AppError(
       503,
       "LLM_NOT_CONFIGURED",
-      "Неизвестный провайдер модели. Укажите deepseek, openai, anthropic или mock в LLM_PROVIDER.",
+      "Неизвестный провайдер модели. Укажите opencode-go, deepseek, openai, anthropic или mock в LLM_PROVIDER.",
     );
+  }
+
+  if (opencodeGoKey) {
+    return {
+      provider: "opencode-go",
+      model: readEnv("OPENCODE_GO_MODEL") ?? "deepseek-v4.1-flash",
+      apiKey: opencodeGoKey,
+      baseUrl: (
+        readEnv("OPENCODE_GO_BASE_URL") ?? "https://opencode.ai/inference/go/openai/v1"
+      ).replace(/\/+$/, ""),
+    };
   }
 
   if (deepseekKey) {
@@ -137,7 +167,7 @@ function resolveProviderConfig(): ProviderConfig {
   throw new AppError(
     503,
     "LLM_NOT_CONFIGURED",
-    "Сервис ИИ не настроен. Добавьте API-ключ DeepSeek, OpenAI или Anthropic в переменные окружения.",
+    "Сервис ИИ не настроен. Добавьте API-ключ OpenCode Go, DeepSeek, OpenAI или Anthropic в переменные окружения.",
   );
 }
 
@@ -207,15 +237,23 @@ async function ensureUpstreamOk(response: Response, provider: string): Promise<s
 }
 
 async function completeOpenAICompatible(
-  config: Extract<ProviderConfig, { provider: "deepseek" | "openai" }>,
+  config: Extract<ProviderConfig, { provider: "deepseek" | "openai" | "opencode-go" }>,
   transcript: string,
 ): Promise<string> {
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${config.apiKey}`,
+    "Content-Type": "application/json",
+  };
+
+  if (config.provider === "opencode-go") {
+    // OpenCode Go просит клиентов представляться и передавать ID сессии.
+    headers["User-Agent"] = "konspekt/1.0";
+    headers["x-opencode-session"] = `ses_${crypto.randomUUID().replace(/-/g, "")}`;
+  }
+
   const response = await fetchWithTimeout(`${config.baseUrl}/chat/completions`, {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${config.apiKey}`,
-      "Content-Type": "application/json",
-    },
+    headers,
     body: JSON.stringify({
       model: config.model,
       messages: [
@@ -223,7 +261,9 @@ async function completeOpenAICompatible(
         { role: "user", content: buildUserPrompt(transcript) },
       ],
       temperature: 0.2,
-      max_tokens: 1400,
+      // У DeepSeek V4.1 Flash через OpenCode Go есть reasoning-токены:
+      // запас побольше, чтобы модель успела вернуть и финальный JSON.
+      max_tokens: config.provider === "opencode-go" ? 3000 : 1400,
       response_format: { type: "json_object" },
       stream: false,
     }),

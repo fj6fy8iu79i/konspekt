@@ -18,7 +18,7 @@
 
 ## Скриншот
 
-_Скриншот интерфейса добавлен в папку [`docs/`](docs/) (`docs/screenshot.png`). На нём показан демо-режим (`LLM_PROVIDER=mock`), чтобы не раскрывать API-ключ и не тратить токены._
+_Скриншот интерфейса добавлен в папку [`docs/`](docs/) (`docs/screenshot.png`). На нём — реальный ответ через OpenCode Go (модель DeepSeek V4.1 Flash)._
 
 План записи демо-видео с камерой и таймингом — в [`docs/demo_script.md`](docs/demo_script.md).
 
@@ -28,7 +28,7 @@ _Скриншот интерфейса добавлен в папку [`docs/`](
 - **Глобальный CSS** с дизайн-токенами — без тяжёлых UI-библиотек
 - **Lucide React** — иконки
 - **Vitest** — юнит-тесты
-- Языковая модель: **DeepSeek** (по умолчанию, `deepseek-chat`), также поддерживаются **OpenAI** и **Anthropic**
+- Языковая модель: **OpenCode Go** (шлюз к frontier-моделям, по умолчанию **DeepSeek V4.1 Flash** — `deepseek-v4.1-flash`), а также напрямую **DeepSeek**, **OpenAI** и **Anthropic**
 - Деплой: **Vercel** (serverless API route)
 
 ## Быстрый старт
@@ -40,12 +40,14 @@ npm install
 cp .env.example .env.local   # Windows PowerShell: Copy-Item .env.example .env.local
 ```
 
-Откройте `.env.local` и укажите ключ одной из моделей:
+Откройте `.env.local` и укажите ключ OpenCode Go (рекомендуемый вариант):
 
 ```dotenv
-LLM_PROVIDER=deepseek
-DEEPSEEK_API_KEY=sk-ваш-ключ
+LLM_PROVIDER=opencode-go
+OPENCODE_GO_API_KEY=oc_sk_ваш-ключ
 ```
+
+Можно использовать и прямой ключ DeepSeek / OpenAI / Anthropic — примеры есть в `.env.example`.
 
 Запуск:
 
@@ -69,8 +71,11 @@ LLM_PROVIDER=mock
 
 | Переменная | Обязательна | Назначение |
 | --- | --- | --- |
-| `LLM_PROVIDER` | нет | `deepseek`, `openai`, `anthropic` или `mock`. Если не указана, выбирается по наличию ключа: DeepSeek → OpenAI → Anthropic |
-| `DEEPSEEK_API_KEY` | для DeepSeek | API-ключ DeepSeek |
+| `LLM_PROVIDER` | нет | `opencode-go`, `deepseek`, `openai`, `anthropic` или `mock`. Если не указана, выбирается по наличию ключа: OpenCode Go → DeepSeek → OpenAI → Anthropic |
+| `OPENCODE_GO_API_KEY` | для OpenCode Go | Ключ OpenCode Go: personal API key из OpenCode Console (`oc_sk_...`) или OAuth-токен OpenCode. Также поддерживается имя `OPENCODE_API_KEY` |
+| `OPENCODE_GO_MODEL` | нет | Модель OpenCode Go, по умолчанию `deepseek-v4.1-flash` (DeepSeek V4.1 Flash) |
+| `OPENCODE_GO_BASE_URL` | нет | Базовый URL OpenAI-совместимого API OpenCode Go, по умолчанию `https://opencode.ai/inference/go/openai/v1` |
+| `DEEPSEEK_API_KEY` | для DeepSeek | API-ключ DeepSeek напрямую |
 | `DEEPSEEK_MODEL` | нет | Модель DeepSeek, по умолчанию `deepseek-chat` |
 | `DEEPSEEK_BASE_URL` | нет | Базовый URL API DeepSeek, по умолчанию `https://api.deepseek.com` |
 | `OPENAI_API_KEY` | для OpenAI | API-ключ OpenAI |
@@ -102,7 +107,7 @@ Next.js API route (сервер)
    │  валидация текста
    │  системный промпт + JSON-ответ
    ▼
-LLM API (DeepSeek / OpenAI / Anthropic)
+LLM API (OpenCode Go → DeepSeek V4.1 Flash / OpenAI / Anthropic)
    │  JSON: { summary, tasks: [{ title, assignee, deadline }] }
    ▼
 parseModelOutput() — извлечение JSON, проверка схемы и нормализация
@@ -112,7 +117,7 @@ parseModelOutput() — извлечение JSON, проверка схемы и
 
 - **Промпт** (`src/lib/prompt.ts`) требует строгий JSON и отдельно запрещает придумывать ответственных и сроки. Дата релиза или общий срок проекта не должны становиться дедлайном отдельной задачи.
 - **Парсер** (`src/lib/llm.ts`) снимает markdown-обёртку, достаёт JSON, проверяет типы, превращает пустые/неопределённые значения в `null`, отбрасывает задачи без заголовка и возвращает понятную ошибку, если ответ модели некорректен.
-- **Провайдеры**: DeepSeek и OpenAI вызываются через OpenAI-совместимый `chat/completions` с `response_format: json_object`; Anthropic — через `v1/messages`.
+- **Провайдеры**: OpenCode Go и DeepSeek/OpenAI вызываются через OpenAI-совместимый `chat/completions` с `response_format: json_object` (для OpenCode Go дополнительно передаются `User-Agent: konspekt/1.0` и `x-opencode-session`); Anthropic — через `v1/messages`. Для DeepSeek V4.1 Flash через OpenCode Go увеличен лимит `max_tokens` (3000), потому что модель тратит токены на reasoning перед финальным JSON.
 - **Клиент** проверяет пустой текст и лимит длины до запроса, показывает состояния загрузки/результата/ошибки и сохраняет текст при ошибке.
 
 ## Тесты
@@ -131,7 +136,7 @@ npm run typecheck
 - ошибки при некорректном JSON, пустом резюме и неверном типе `tasks`;
 - mock-провайдер на примере из ТЗ (проверяем, что «пятница» не становится дедлайном задач) и на тексте без задач;
 - понятная ошибка при отсутствии настроенного провайдера;
-- формат запроса к DeepSeek/OpenAI-совместимому API и к Anthropic (`/v1/messages`, заголовки, `response_format`, системный и пользовательский промпты);
+- формат запроса к OpenCode Go / DeepSeek / OpenAI-совместимому API и к Anthropic (`/v1/messages`, заголовки, `response_format`, системный и пользовательский промпты);
 - обработка ответов 429 и 401 от провайдера понятными ошибками.
 
 Дополнительно сценарий проверялся end-to-end в headless Chrome: пустая отправка (запрос к API не уходит), пример из ТЗ, состояние загрузки, результат с задачами, отсутствие задач, ошибка сети с сохранением текста и успешный повторный запрос.
@@ -141,16 +146,18 @@ npm run typecheck
 1. Загрузите репозиторий на GitHub.
 2. В Vercel: **Add New → Project → Import Git Repository**.
 3. Framework Preset определится как **Next.js**; команды сборки менять не нужно.
-4. В **Settings → Environment Variables** добавьте `DEEPSEEK_API_KEY` (и при необходимости `LLM_PROVIDER=deepseek`, `DEEPSEEK_MODEL`).
+4. В **Settings → Environment Variables** добавьте `OPENCODE_GO_API_KEY` (personal API key из OpenCode Console) и при необходимости `LLM_PROVIDER=opencode-go`, `OPENCODE_GO_MODEL=deepseek-v4.1-flash`.
 5. Нажмите **Deploy**.
 
 Или через CLI:
 
 ```bash
 npx vercel
-npx vercel env add DEEPSEEK_API_KEY production
+npx vercel env add OPENCODE_GO_API_KEY production
 npx vercel --prod
 ```
+
+> Для Vercel лучше использовать постоянный personal API key (`oc_sk_...`) из OpenCode Console, а не OAuth-токен: OAuth-токен живёт ограниченное время. Локально для проверки можно указать и его.
 
 Переменные окружения не коммитятся в репозиторий. После деплоя откройте ссылку и проверьте сценарий с примером из ТЗ.
 

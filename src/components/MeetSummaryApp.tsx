@@ -51,6 +51,7 @@ function buildCopyText(result: SummarizeSuccess): string {
 
 function getProviderLabel(provider: string, model: string): string {
   if (provider === "mock") return "демо-режим";
+  if (provider === "opencode-go") return `OpenCode Go · ${model}`;
   return model;
 }
 
